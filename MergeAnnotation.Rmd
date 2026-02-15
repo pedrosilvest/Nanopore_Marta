@@ -1,0 +1,110 @@
+---
+title: "R Notebook"
+output: html_notebook
+---
+
+Check, modify and Merge gencode.v44 annotation with gtf
+
+```{r library}
+library("rtracklayer", "dplyr", "readr")
+library(GenomicRanges)
+```
+```{r}
+gtf_spikeins <- import("/Users/pedrosilvestre/Desktop/NFS_Pedro/Marta_nano/spike_ins/SIRV_ERCC_longSIRV_multi-fasta_20210507.gtf")
+gtf_gencode <- import("/Users/pedrosilvestre/Desktop/NFS_Pedro/reference/gencode/gencode.v44.annotation.gtf")
+gencode_df <- as.data.frame(gtf_gencode)
+spikeins_df <- as.data.frame(gtf_spikeins)
+```
+
+```{r}
+colnames(spikeins_df)[which(names(spikeins_df) == "exon_assignment")] <- "exon_number"
+
+spikeins_df$exon_number <- sapply(strsplit(spikeins_df$exon_number, split = "_"), `[`, 2)
+```
+
+
+```{r}
+
+colnames(spikeins_df)
+colnames(gencode_df)
+```
+
+```{r}
+
+spikeins_df <- spikeins_df %>%
+  mutate(gene_name = gene_id,
+         exon_id = paste0(gene_id, ".", exon_number),
+         gene_type = "spike-in")
+
+missing_cols <- setdiff(names(gencode_df), names(spikeins_df))
+
+
+# Add missing columns with NA values
+spikeins_df[missing_cols] <- NA
+
+merged_df <- bind_rows(gencode_df, spikeins_df)
+```
+
+```{r}
+# Define the correct column order for a GTF file
+gtf_columns <- c("seqnames", "source", "type", "start", "end", "score", "strand", "phase", "attributes")
+
+
+# Convert `merged_df` into a properly formatted GTF
+merged_df <- merged_df %>%
+  mutate(
+    across(c(score, phase, transcript_id, transcript_support_level, havana_transcript), ~ifelse(is.na(.), ".", .)),
+    # Create the GTF attributes column
+    attributes = paste0(
+      'gene_id ', gene_id, '; ',
+      'gene_type ', gene_type, '; ',
+      'gene_name ', gene_name, '; ',
+      ifelse(!is.na(level), paste0('level ', as.numeric(level), '; '), ""),
+      ifelse(!is.na(tag), paste0('tag ', tag, '; '), ""),
+      ifelse(!is.na(transcript_id), paste0('transcript_id ', transcript_id, '; '), ""),
+      ifelse(!is.na(transcript_type), paste0('transcript_type ', transcript_type, '; '), ""),
+      ifelse(!is.na(transcript_name), paste0('transcript_name ', transcript_name, '; '), ""),
+      ifelse(!is.na(transcript_support_level), paste0('transcript_support_level ', transcript_support_level, '; '), ""),
+      ifelse(!is.na(havana_transcript), paste0('havana_transcript ', havana_transcript, '; '), ""),
+      ifelse(!is.na(exon_number), paste0('exon_number ', as.numeric(exon_number), '; '), ""),
+      ifelse(!is.na(exon_id), paste0('exon_id ', exon_id, '; '), ""),
+      ifelse(!is.na(hgnc_id), paste0('hgnc_id ', hgnc_id, '; '), ""),
+      ifelse(!is.na(havana_gene), paste0('havana_gene ', havana_gene, '; '), ""),
+      ifelse(!is.na(ont), paste0('ont ', ont, '; '), ""),
+      ifelse(!is.na(protein_id), paste0('protein_id ', protein_id, '; '), ""),
+      ifelse(!is.na(ccdsid), paste0('ccdsid ', ccdsid, '; '), ""),
+      ifelse(!is.na(artif_dupl), paste0('artif_dupl ', artif_dupl, '; '), "")
+    )
+  ) %>%
+  dplyr::select(all_of(gtf_columns))  # Ensure correct column order
+
+# Save as a GTF file (tab-separated, without row numbers)
+write_tsv(merged_df, "/Users/pedrosilvestre/Desktop/NFS_Pedro/Marta_nano/spike_ins/gencodev44_SIRV_ERCC_longSIRV_multi-fasta_20210507.gtf", col_names = FALSE, quote = "none")
+```
+
+
+```{r}
+try_df = as.data.frame(import("/Users/pedrosilvestre/Desktop/NFS_Pedro/Marta_nano/spike_ins/gencodev44_SIRV_ERCC_longSIRV_multi-fasta_20210507.gtf"))
+```
+
+```{r}
+gr <- GRanges(
+  seqnames = merged_df$seqnames,
+  ranges = IRanges(start = merged_df$start, end = merged_df$end),
+  strand = merged_df$strand,
+  source = merged_df$source,
+  type = merged_df$type,  # This corresponds to the GTF feature column
+  score = merged_df$score,
+  phase = merged_df$phase  # This corresponds to the frame column
+)
+
+# Add metadata columns (GTF attributes)
+mcols(gr) <- merged_df %>%
+  dplyr::select(-seqnames, -start, -end, -strand) 
+
+export(gr, "/Users/pedrosilvestre/Desktop/NFS_Pedro/Marta_nano/spike_ins/gencodev44_SIRV_ERCC_longSIRV_multi-fasta_20210507.gtf", format = "gtf")
+```
+
+
+
+
